@@ -1,0 +1,16 @@
+{
+  "appId": "com.apnasheher.game",
+  "appName": "Apna Sheher",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0c0e12",
+  "android": {
+    "backgroundColor": "#0c0e12",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

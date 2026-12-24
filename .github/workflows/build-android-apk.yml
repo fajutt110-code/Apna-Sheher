@@ -1,0 +1,80 @@
+name: Build Apna Sheher Offline APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & build web game
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Package offline Android project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+
+      - name: Force landscape fullscreen & apply app icon
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil
+          manifest = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest, "r", encoding="utf-8") as f:
+              txt = f.read()
+          if "screenOrientation" not in txt:
+              txt = txt.replace(
+                  'android:name=".MainActivity"',
+                  'android:name=".MainActivity" android:screenOrientation="sensorLandscape" android:hardwareAccelerated="true"',
+                  1,
+              )
+          with open(manifest, "w", encoding="utf-8") as f:
+              f.write(txt)
+
+          # Apply game icon across all mipmap folders if available
+          icon_src = "public/pwa-512x512.png"
+          if os.path.exists(icon_src):
+              for d in os.listdir("android/app/src/main/res"):
+                  if d.startswith("mipmap-"):
+                      target = os.path.join("android/app/src/main/res", d)
+                      for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                          p = os.path.join(target, name)
+                          if os.path.exists(p):
+                              shutil.copyfile(icon_src, p)
+          PY
+
+      - name: Build Debug Offline APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Apna-Sheher-Offline.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Apna-Sheher-Offline-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

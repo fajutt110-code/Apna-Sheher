@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    width: 100dvw;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0c0e12;
+    color: #f4f4f5;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    overscroll-behavior: none !important;
+    overscroll-behavior-y: none !important;
+    overscroll-behavior-x: none !important;
+    -webkit-overflow-scrolling: auto;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  canvas {
+    touch-action: none;
+    overscroll-behavior: none !important;
+  }
+}
+
+.font-display {
+  font-family: "Barlow Condensed", "Oswald", "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-panel {
+  background-color: rgba(12, 14, 18, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hud-scroll {
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hud-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.hud-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.hud-scroll::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.45);
+  border-radius: 3px;
+}
+
+/* Responsive mobile-landscape vs desktop HUD visibility (phones rotated to 16:9 are 640-960px wide!) */
+.touch-ui-only {
+  display: none;
+}
+
+.touch-ui-block {
+  display: none;
+}
+
+.desktop-ui-only {
+  display: block;
+}
+
+.desktop-flex-only {
+  display: flex;
+}
+
+.minimap-canvas {
+  width: 118px;
+  height: 118px;
+}
+
+@media (pointer: coarse), (max-height: 540px) {
+  .touch-ui-only {
+    display: flex;
+  }
+
+  .touch-ui-block {
+    display: block;
+  }
+
+  .desktop-ui-only {
+    display: none;
+  }
+
+  .desktop-flex-only {
+    display: none;
+  }
+
+  .minimap-canvas {
+    width: 92px;
+    height: 92px;
+  }
+}
+
+.safe-top-left {
+  top: max(0.5rem, env(safe-area-inset-top));
+  left: max(0.5rem, env(safe-area-inset-left));
+}
+
+.safe-top-right {
+  top: max(0.5rem, env(safe-area-inset-top));
+  right: max(0.5rem, env(safe-area-inset-right));
+}
+
+.safe-bottom-left {
+  bottom: max(0.65rem, env(safe-area-inset-bottom));
+  left: max(0.65rem, env(safe-area-inset-left));
+}
+
+.safe-bottom-right {
+  bottom: max(0.65rem, env(safe-area-inset-bottom));
+  right: max(0.65rem, env(safe-area-inset-right));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

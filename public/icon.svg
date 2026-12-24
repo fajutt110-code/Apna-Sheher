@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17191f"/>
+      <stop offset="100%" stop-color="#0b0d11"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <rect x="28" y="28" width="456" height="456" rx="72" fill="none" stroke="url(#gold)" stroke-width="10" stroke-opacity="0.5"/>
+  <!-- Stylized coastal city skyline silhouette -->
+  <path d="M90 320 V260 H130 V220 H170 V250 H210 V175 H255 V140 H285 V195 H320 V230 H360 V200 H395 V265 H422 V320 Z" fill="#27272a" stroke="#f59e0b" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Crown / Star emblem -->
+  <polygon points="256,88 270,118 302,122 278,144 285,176 256,160 227,176 234,144 210,122 242,118" fill="url(#gold)"/>
+  <!-- Wordmark -->
+  <text x="256" y="392" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-size="64" font-weight="900" letter-spacing="4" fill="url(#gold)">DON</text>
+  <text x="256" y="428" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="8" fill="#e4e4e7">SHEHER-E-DON</text>
+</svg>

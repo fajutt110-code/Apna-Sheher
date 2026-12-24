@@ -1,0 +1,6 @@
+{
+  "name": "Sheher-e-Don",
+  "description": "Offline 16:9 landscape 3D open-world gangster city game with vehicles, jobs, survival stats, gang wars, interactive map, and PWABuilder-ready PWA support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
