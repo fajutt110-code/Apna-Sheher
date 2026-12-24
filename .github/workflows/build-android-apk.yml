@@ -1,3 +1,4 @@
+
 name: Build Apna Sheher Offline APK
 
 on:
@@ -24,53 +25,114 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-34 build-tools;34.0.0'
+      - name: Setup Android SDK (API 34)
+        run: |
+          ANDROID_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found under $ANDROID_DIR"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install dependencies & build web game
         run: |
-          npm install --no-audit --no-fund
+          rm -rf public/assets/aistudio
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
+          rm -rf dist/assets/aistudio
+          test -f dist/index.html
 
       - name: Package offline Android project (Capacitor 6)
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.apnasheher.game",
+            "appName": "Apna Sheher",
+            "webDir": "dist",
+            "backgroundColor": "#0c0e12",
+            "android": {
+              "backgroundColor": "#0c0e12",
+              "allowMixedContent": false,
+              "captureInput": true,
+              "webContentsDebuggingEnabled": false
+            },
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          JSON
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          rm -rf android
           npx cap add android
           npx cap sync android
 
-      - name: Force landscape fullscreen & apply app icon
+      - name: Force landscape fullscreen, app icon & SDK path
         run: |
+          echo "sdk.dir=${ANDROID_HOME}" > android/local.properties
           python3 - <<'PY'
-          import os, shutil
+          import os, re, shutil
+
           manifest = "android/app/src/main/AndroidManifest.xml"
           with open(manifest, "r", encoding="utf-8") as f:
               txt = f.read()
-          if "screenOrientation" not in txt:
+          if "android:screenOrientation=" not in txt:
               txt = txt.replace(
                   'android:name=".MainActivity"',
-                  'android:name=".MainActivity" android:screenOrientation="sensorLandscape" android:hardwareAccelerated="true"',
+                  'android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"\n            android:hardwareAccelerated="true"',
                   1,
               )
           with open(manifest, "w", encoding="utf-8") as f:
               f.write(txt)
-          icon_src = "public/pwa-512x512.png"
-          if os.path.exists(icon_src):
-              for d in os.listdir("android/app/src/main/res"):
+
+          styles = "android/app/src/main/res/values/styles.xml"
+          if os.path.exists(styles):
+              with open(styles, "r", encoding="utf-8") as f:
+                  st = f.read()
+              if "windowFullscreen" not in st and '<style name="AppTheme.NoActionBar"' in st:
+                  st = re.sub(
+                      r'(<style name="AppTheme\.NoActionBar"[^>]*>)',
+                      r'\1\n        <item name="android:windowFullscreen">true</item>\n        <item name="android:windowContentOverlay">@null</item>',
+                      st,
+                      count=1,
+                  )
+                  with open(styles, "w", encoding="utf-8") as f:
+                      f.write(st)
+
+          res_dir = "android/app/src/main/res"
+          anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
+          if os.path.isdir(anydpi):
+              shutil.rmtree(anydpi)
+          icon_any = "public/pwa-512x512.png"
+          icon_round = "public/pwa-maskable-512x512.png"
+          if os.path.exists(icon_any):
+              for d in os.listdir(res_dir):
                   if d.startswith("mipmap-"):
-                      target = os.path.join("android/app/src/main/res", d)
-                      for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                      target = os.path.join(res_dir, d)
+                      if not os.path.isdir(target):
+                          continue
+                      for name in ("ic_launcher.png", "ic_launcher_foreground.png"):
                           p = os.path.join(target, name)
                           if os.path.exists(p):
-                              shutil.copyfile(icon_src, p)
+                              shutil.copyfile(icon_any, p)
+                      round_src = icon_round if os.path.exists(icon_round) else icon_any
+                      p_round = os.path.join(target, "ic_launcher_round.png")
+                      if os.path.exists(p_round):
+                          shutil.copyfile(round_src, p_round)
           PY
 
       - name: Build Debug Offline APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Apna-Sheher-Offline.apk
         uses: actions/upload-artifact@v4
