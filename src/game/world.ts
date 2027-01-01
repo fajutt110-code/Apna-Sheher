@@ -50,6 +50,7 @@ export interface CityWorld {
   showroomStatusMat: THREE.MeshBasicMaterial;
   showroomManagerRig: CharacterRig;
   garageMechanicRig: CharacterRig;
+  fixerRig: CharacterRig;
   garageMechanicStatusMat: THREE.MeshBasicMaterial;
   gpsChevrons: THREE.Mesh[];
   gpsOverheadArrow: THREE.Group;
@@ -1328,6 +1329,7 @@ export function buildCityWorld(
     showroomStatusMat,
     showroomManagerRig,
     garageMechanicRig,
+    fixerRig,
     garageMechanicStatusMat,
     gpsChevrons,
     gpsOverheadArrow,

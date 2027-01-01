@@ -26,6 +26,11 @@ export interface CharacterRig {
   beardMesh: THREE.Mesh;
   hairGroup: THREE.Group;
   currentWeaponMesh: THREE.Object3D | null;
+  glbRoot: THREE.Group;
+  hasGlb: boolean;
+  glbBaseScale: number;
+  glbIdleOffset: number;
+  proceduralParts: THREE.Object3D[];
 }
 
 // Shared reusable materials & geometries to cut GPU shader compiles and draw overhead
@@ -355,6 +360,14 @@ export function createCharacterRig(opts: {
   rightArm.add(weaponAnchor);
   group.add(leftArm, rightArm);
 
+  const glbRoot = new THREE.Group();
+  glbRoot.visible = false;
+  // Snapshot procedural body parts so swapping to a realistic GLB hides them cleanly
+  const proceduralParts: THREE.Object3D[] = group.children.filter(
+    (ch) => ch !== contactShadow
+  );
+  group.add(glbRoot);
+
   return {
     group,
     leftLeg: left.leg,
@@ -374,6 +387,11 @@ export function createCharacterRig(opts: {
     beardMesh,
     hairGroup,
     currentWeaponMesh: null,
+    glbRoot,
+    hasGlb: false,
+    glbBaseScale: 1,
+    glbIdleOffset: Math.random() * Math.PI * 2,
+    proceduralParts,
   };
 }
 
@@ -384,36 +402,38 @@ export function applyCharacterAppearance(
   armorId: ArmorId,
   weapon: WeaponId
 ) {
-  rig.torsoMat.color.setHex(outfit.shirtColor);
-  rig.jacketMat.color.setHex(outfit.jacketColor);
-  rig.pantsMat.color.setHex(outfit.pantsColor);
-  rig.jacketMesh.visible = outfit.hasJacket;
-  rig.shadesMesh.visible = outfit.hasShades;
-  rig.armorVest.visible = armorId !== 'none';
-  rig.beardMesh.visible = hair.beard;
+  if (!rig.hasGlb) {
+    rig.torsoMat.color.setHex(outfit.shirtColor);
+    rig.jacketMat.color.setHex(outfit.jacketColor);
+    rig.pantsMat.color.setHex(outfit.pantsColor);
+    rig.jacketMesh.visible = outfit.hasJacket;
+    rig.shadesMesh.visible = outfit.hasShades;
+    rig.armorVest.visible = armorId !== 'none';
+    rig.beardMesh.visible = hair.beard;
 
-  // Rebuild hair shape
-  while (rig.hairGroup.children.length > 0) {
-    const ch = rig.hairGroup.children[0] as THREE.Mesh;
-    rig.hairGroup.remove(ch);
-    ch.geometry?.dispose();
-  }
-  const hMat = getHairMat(hair.hairColor);
-  if (hair.style !== 'bald') {
-    const hMesh = new THREE.Mesh(
-      hair.style === 'long'
-        ? new THREE.BoxGeometry(0.38, 0.28, 0.4)
-        : hair.style === 'slick'
-          ? new THREE.BoxGeometry(0.33, 0.14, 0.39)
-          : new THREE.BoxGeometry(0.34, 0.13, 0.34),
-      hMat
-    );
-    hMesh.position.set(
-      0,
-      hair.style === 'long' ? 0.11 : 0.16,
-      hair.style === 'slick' ? -0.05 : -0.01
-    );
-    rig.hairGroup.add(hMesh);
+    // Rebuild hair shape
+    while (rig.hairGroup.children.length > 0) {
+      const ch = rig.hairGroup.children[0] as THREE.Mesh;
+      rig.hairGroup.remove(ch);
+      ch.geometry?.dispose();
+    }
+    const hMat = getHairMat(hair.hairColor);
+    if (hair.style !== 'bald') {
+      const hMesh = new THREE.Mesh(
+        hair.style === 'long'
+          ? new THREE.BoxGeometry(0.38, 0.28, 0.4)
+          : hair.style === 'slick'
+            ? new THREE.BoxGeometry(0.33, 0.14, 0.39)
+            : new THREE.BoxGeometry(0.34, 0.13, 0.34),
+        hMat
+      );
+      hMesh.position.set(
+        0,
+        hair.style === 'long' ? 0.11 : 0.16,
+        hair.style === 'slick' ? -0.05 : -0.01
+      );
+      rig.hairGroup.add(hMesh);
+    }
   }
 
   // Update weapon mesh
@@ -423,6 +443,10 @@ export function applyCharacterAppearance(
   }
   const wp = buildWeaponProp(weapon);
   if (wp) {
+    if (rig.hasGlb) {
+      wp.rotation.x = -Math.PI / 2.2;
+      wp.position.set(0, 0.08, 0.08);
+    }
     rig.weaponAnchor.add(wp);
     rig.currentWeaponMesh = wp;
   }

@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
 import {
+  CharacterModelKey,
+  CharacterModelLibrary,
+  HERO_MODEL_KEY,
+  NPC_MODEL_KEYS,
+  updateGlbCharacterMotion,
+} from './characterModels';
+import {
   AMMO_BOX_PRICE,
   AMMO_BOX_ROUNDS,
   ARMORS,
@@ -114,6 +121,9 @@ interface PedActor {
   territoryId?: string;
   riskyTarget?: boolean;
   targetMarker?: THREE.Group;
+  modelKey?: CharacterModelKey;
+  heightMul?: number;
+  stationary?: boolean;
 }
 
 interface PoliceCar {
@@ -143,6 +153,7 @@ export class GameEngine {
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private playerRig!: CharacterRig;
+  private charModels!: CharacterModelLibrary;
 
   private isSoftwareGl = false;
   private frameId = 0;
@@ -354,8 +365,17 @@ export class GameEngine {
     this.rebuildVehicles();
     // Spawn ambient traffic
     this.spawnTraffic();
-    // Spawn pedestrians & gang members
+    // Spawn pedestrians & landmark citizens with all 12 uploaded NPC models
     this.spawnInitialActors();
+
+    // Load realistic GLB character models asynchronously (hero first, then 12 NPCs)
+    this.charModels = new CharacterModelLibrary({
+      isMobileTouch: this.isMobileTouch,
+      isSoftwareGl: this.isSoftwareGl,
+      maxAniso,
+    });
+    void this.charModels.preloadAll((key) => this.onCharacterModelLoaded(key));
+
     this.syncTerritoryColors();
     this.updateWaypointVisual();
     this.initRainParticles();
@@ -398,8 +418,16 @@ export class GameEngine {
   private attachPlayerToBike(lv: LiveVehicle) {
     lv.mesh.group.add(this.playerRig.group);
     this.playerRig.group.visible = true;
-    this.playerRig.group.position.set(0, 0.04, -0.24);
-    this.playerRig.group.rotation.set(0.16, 0, 0);
+    if (this.playerRig.hasGlb) {
+      this.playerRig.group.position.set(0, 0.24, -0.26);
+      this.playerRig.group.rotation.set(0.24, 0, 0);
+      this.playerRig.glbRoot.position.set(0, 0, 0);
+      this.playerRig.glbRoot.rotation.set(0, 0, 0);
+      this.playerRig.glbRoot.scale.set(1, 0.92, 1);
+    } else {
+      this.playerRig.group.position.set(0, 0.04, -0.24);
+      this.playerRig.group.rotation.set(0.16, 0, 0);
+    }
     this.playerRig.group.scale.set(1, 1, 1);
     if (this.playerRig.contactShadow) {
       this.playerRig.contactShadow.visible = false;
@@ -422,6 +450,9 @@ export class GameEngine {
     this.playerRig.group.position.set(px, 0, pz);
     this.playerRig.group.rotation.set(0, ry, 0);
     this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.glbRoot.position.set(0, 0, 0);
+    this.playerRig.glbRoot.rotation.set(0, 0, 0);
+    this.playerRig.glbRoot.scale.set(1, 1, 1);
     this.playerRig.leftLeg.rotation.set(0, 0, 0);
     this.playerRig.rightLeg.rotation.set(0, 0, 0);
     this.playerRig.leftShin.rotation.set(0, 0, 0);
@@ -488,10 +519,40 @@ export class GameEngine {
     }
   }
 
+  private onCharacterModelLoaded(key: CharacterModelKey) {
+    if (this.disposed) return;
+    if (key === HERO_MODEL_KEY) {
+      if (this.charModels.applyToRig(this.playerRig, HERO_MODEL_KEY, 1.0)) {
+        this.syncPlayerAppearance();
+        if (this.activeVehicle && this.activeVehicle.data.type === 'bike') {
+          this.playerRig.group.position.set(0, 0.24, -0.26);
+          this.playerRig.group.rotation.set(0.24, 0, 0);
+        }
+      }
+      return;
+    }
+
+    // Dedicated key world staff
+    if (key === 'arab_man') {
+      this.charModels.applyToRig(this.world.showroomManagerRig, 'arab_man', 1.0);
+    } else if (key === 'village_man_2') {
+      this.charModels.applyToRig(this.world.garageMechanicRig, 'village_man_2', 1.0);
+    } else if (key === 'realistic_man') {
+      this.charModels.applyToRig(this.world.fixerRig, 'realistic_man', 1.02);
+    }
+
+    // Apply loaded model to all matching pedestrians, landmark citizens, & role actors
+    for (const a of this.actors) {
+      if (a.modelKey === key) {
+        this.charModels.applyToRig(a.rig, key, a.heightMul ?? 1.0);
+      }
+    }
+  }
+
   private spawnInitialActors() {
     const shirtPalette = [0x3b82f6, 0x10b981, 0xf59e0b, 0xec4899, 0xe5e7eb, 0x6366f1];
-    // Pedestrians near sidewalks
-    const pedCount = this.isMobileTouch ? 24 : 32;
+    // Lively sidewalk pedestrians using ALL 12 NPC models with natural height variety & duplicates
+    const pedCount = this.isMobileTouch ? 32 : 44;
     for (let i = 0; i < pedCount; i++) {
       const axis: 'x' | 'z' = i % 2 === 0 ? 'x' : 'z';
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
@@ -499,6 +560,8 @@ export class GameEngine {
       const rz = ROAD_COORDS_Z[i % ROAD_COORDS_Z.length];
       const x = axis === 'x' ? -240 + (i * 41) % 480 : rx + (dir === 1 ? 9.8 : -9.8);
       const z = axis === 'x' ? rz + (dir === 1 ? 9.8 : -9.8) : -240 + (i * 47) % 440;
+      const modelKey = NPC_MODEL_KEYS[i % NPC_MODEL_KEYS.length];
+      const heightMul = 0.94 + ((i * 17) % 11) * 0.01;
       const rig = createCharacterRig({
         shirtColor: shirtPalette[i % shirtPalette.length],
         pantsColor: 0x1f2937,
@@ -513,7 +576,7 @@ export class GameEngine {
         rotY: 0,
         axis,
         dir,
-        speed: 2.2 + (i % 4) * 0.4,
+        speed: 2.0 + (i % 4) * 0.38,
         walkPhase: Math.random() * 6,
         saluteTimer: 0,
         fleeTimer: 0,
@@ -521,8 +584,66 @@ export class GameEngine {
         hostile: false,
         attackCd: 0,
         role: 'ped',
+        modelKey,
+        heightMul,
       });
     }
+
+    // Dedicated landmark citizens so key city spots always feel lively & realistic
+    const landmarkNpcs: Array<{
+      x: number;
+      z: number;
+      rotY: number;
+      modelKey: CharacterModelKey;
+      heightMul?: number;
+    }> = [
+      { x: -75, z: 75, rotY: 0, modelKey: 'doctor', heightMul: 1.0 }, // Outside City Hospital
+      { x: -18, z: -12, rotY: 0.4, modelKey: 'molvi', heightMul: 1.0 }, // Central Park / Masjid area
+      { x: -140, z: 175, rotY: 1.2, modelKey: 'molvi', heightMul: 0.98 }, // Old Market
+      { x: 202, z: -4, rotY: -0.6, modelKey: 'city_woman', heightMul: 0.95 }, // Grand City Mall
+      { x: 196, z: -4, rotY: 0.9, modelKey: 'female_city', heightMul: 0.94 }, // Grand City Mall
+      { x: -10, z: 288, rotY: 3.1, modelKey: 'woman_city', heightMul: 0.95 }, // Sunset Beach
+      { x: 14, z: 290, rotY: 2.8, modelKey: 'city_woman', heightMul: 0.96 }, // Sunset Beach
+      { x: 12, z: -14, rotY: -1.1, modelKey: 'woman_village', heightMul: 0.94 }, // Central Park
+      { x: -172, z: 186, rotY: 0.5, modelKey: 'village_man', heightMul: 1.0 }, // Corner Cafe
+      { x: -90, z: 166, rotY: 1.6, modelKey: 'village_man_2', heightMul: 0.99 }, // Central Job Hub
+      { x: -194, z: -206, rotY: 0.2, modelKey: 'arab_man', heightMul: 1.01 }, // New Car Market
+      { x: 112, z: -112, rotY: 0, modelKey: 'realistic_man', heightMul: 1.0 }, // Used Car Market
+      { x: 74, z: 58, rotY: -0.4, modelKey: 'npc', heightMul: 0.98 }, // Central Bank
+      { x: 70, z: 188, rotY: 0.3, modelKey: 'a_pose_male', heightMul: 1.0 }, // Burger & Pizza Shop
+      { x: 24, z: 18, rotY: -0.8, modelKey: 'village_man', heightMul: 0.99 }, // Taxi Stand
+      { x: -64, z: 198, rotY: 0.1, modelKey: 'female_city', heightMul: 0.95 }, // Biryani Hotel
+    ];
+
+    landmarkNpcs.forEach((npc) => {
+      const rig = createCharacterRig({
+        shirtColor: 0x64748b,
+        pantsColor: 0x1e293b,
+        contactShadowTex: this.textures.contactShadow,
+      });
+      rig.group.position.set(npc.x, 0, npc.z);
+      rig.group.rotation.y = npc.rotY;
+      this.scene.add(rig.group);
+      this.actors.push({
+        rig,
+        x: npc.x,
+        z: npc.z,
+        rotY: npc.rotY,
+        axis: 'x',
+        dir: 1,
+        speed: 0,
+        walkPhase: Math.random() * 6,
+        saluteTimer: 0,
+        fleeTimer: 0,
+        hp: 65,
+        hostile: false,
+        attackCd: 0,
+        role: 'ped',
+        modelKey: npc.modelKey,
+        heightMul: npc.heightMul ?? 1.0,
+        stationary: true,
+      });
+    });
 
     // Spawn gang enemies in unowned territories
     this.respawnTerritoryEnemies();
@@ -2127,7 +2248,31 @@ export class GameEngine {
   }
 
   private updateShowroom(dt: number) {
-    if (!this.save.showroomOwned) return;
+    // Keep Risky Missions Fixer breathing naturally regardless of showroom ownership
+    if (this.world.fixerRig.hasGlb) {
+      updateGlbCharacterMotion(this.world.fixerRig, {
+        speedNorm: 0,
+        walkPhase: 0,
+        elapsed: this.elapsed,
+      });
+    }
+    if (!this.save.showroomOwned) {
+      if (this.world.showroomManagerRig.hasGlb) {
+        updateGlbCharacterMotion(this.world.showroomManagerRig, {
+          speedNorm: 0,
+          walkPhase: 0,
+          elapsed: this.elapsed,
+        });
+      }
+      if (this.world.garageMechanicRig.hasGlb) {
+        updateGlbCharacterMotion(this.world.garageMechanicRig, {
+          speedNorm: 0,
+          walkPhase: 0,
+          elapsed: this.elapsed,
+        });
+      }
+      return;
+    }
 
     const now = Date.now();
 
@@ -2150,7 +2295,15 @@ export class GameEngine {
     }
 
     const isWorking = this.save.showroomOpen && mgrSecLeft > 0;
-    if (isWorking) {
+    if (mgr.hasGlb) {
+      updateGlbCharacterMotion(mgr, {
+        speedNorm: 0,
+        walkPhase: 0,
+        elapsed: this.elapsed,
+        working: isWorking,
+      });
+      mgr.group.rotation.y = isWorking ? Math.sin(this.elapsed * 1.4) * 0.25 : 0;
+    } else if (isWorking) {
       mgr.rightArm.rotation.x = -0.35 + Math.sin(this.elapsed * 4.5) * 0.28;
       mgr.group.rotation.y = Math.sin(this.elapsed * 1.4) * 0.35;
     } else {
@@ -2158,9 +2311,26 @@ export class GameEngine {
       mgr.group.rotation.y *= Math.max(0, 1 - dt * 5);
     }
 
+    // Risky Missions Fixer breathing idle animation
+    if (this.world.fixerRig.hasGlb) {
+      updateGlbCharacterMotion(this.world.fixerRig, {
+        speedNorm: 0,
+        walkPhase: 0,
+        elapsed: this.elapsed,
+      });
+    }
+
     // Garage Auto-Mechanic NPC real-life hourly shift & auto-repair work!
     const mech = this.world.garageMechanicRig;
     const mechSecLeft = Math.max(0, (this.save.garageMechanicEndsAt - now) / 1000);
+    if (mech.hasGlb) {
+      updateGlbCharacterMotion(mech, {
+        speedNorm: 0,
+        walkPhase: 0,
+        elapsed: this.elapsed,
+        working: mechSecLeft > 0,
+      });
+    }
     if (this.save.garageMechanicEndsAt > 0 && mechSecLeft <= 0) {
       this.save.garageMechanicEndsAt = 0;
       this.world.garageMechanicStatusMat.color.setHex(0xf97316);
@@ -2174,8 +2344,10 @@ export class GameEngine {
       this.persistNow();
     } else if (mechSecLeft > 0) {
       this.world.garageMechanicStatusMat.color.setHex(0x22c55e);
-      mech.rightArm.rotation.x = -0.45 + Math.sin(this.elapsed * 5.2) * 0.32;
-      mech.group.rotation.y = Math.sin(this.elapsed * 1.2) * 0.28;
+      if (!mech.hasGlb) {
+        mech.rightArm.rotation.x = -0.45 + Math.sin(this.elapsed * 5.2) * 0.32;
+      }
+      mech.group.rotation.y = Math.sin(this.elapsed * 1.2) * 0.24;
       this.garageMechanicWorkTimer -= dt;
       if (this.garageMechanicWorkTimer <= 0) {
         this.garageMechanicWorkTimer = 4.5;
@@ -2426,6 +2598,7 @@ export class GameEngine {
         beard: true,
         contactShadowTex: this.textures.contactShadow,
       });
+      this.charModels?.applyToRig(rig, 'arab_man', 1.0);
       applyCharacterAppearance(
         rig,
         OUTFITS[2],
@@ -2450,6 +2623,7 @@ export class GameEngine {
         hostile: false,
         attackCd: 0.6,
         role: 'ally',
+        modelKey: 'arab_man',
       });
       this.sound.playPhoneRing();
       this.showToast('Ali (Dost) madad ke liye aa gaya!', 'success');
@@ -2803,6 +2977,7 @@ export class GameEngine {
       targetMarker.position.y = 2.75;
       rig.group.add(targetMarker);
 
+      this.charModels?.applyToRig(rig, 'npc', 1.02);
       this.scene.add(rig.group);
       this.actors.push({
         rig,
@@ -2821,6 +2996,7 @@ export class GameEngine {
         role: 'enemy',
         riskyTarget: true,
         targetMarker,
+        modelKey: 'npc',
       });
       job = {
         id: 'risky_kill',
@@ -2895,6 +3071,7 @@ export class GameEngine {
         contactShadowTex: this.textures.contactShadow,
       });
       rig.group.position.set(s.x + 4, 0, s.z + 4);
+      this.charModels?.applyToRig(rig, 'a_pose_male', 1.0);
       this.scene.add(rig.group);
       this.actors.push({
         rig,
@@ -2911,6 +3088,7 @@ export class GameEngine {
         hostile: false,
         attackCd: 1,
         role: 'thief',
+        modelKey: 'a_pose_male',
       });
       job = {
         id: 'police',
@@ -3814,7 +3992,14 @@ export class GameEngine {
           }
         }
         // Recycle distant civilian pedestrians onto sidewalks near the player
-        if (dist > 115 && this.mode === 'playing') {
+        // Stationary landmark citizens stand & breathe naturally (and flee if hit by car)
+        if (a.stationary && a.fleeTimer <= 0) {
+          if (dist < 10) {
+            const targetRot = Math.atan2(dx, dz);
+            const rDiff = Math.atan2(Math.sin(targetRot - a.rotY), Math.cos(targetRot - a.rotY));
+            a.rotY += rDiff * Math.min(1, 3.2 * dt);
+          }
+        } else if (dist > 115 && this.mode === 'playing') {
           const axis: 'x' | 'z' = Math.random() < 0.5 ? 'x' : 'z';
           const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
           const coordArr = axis === 'x' ? ROAD_COORDS_Z : ROAD_COORDS_X;
@@ -3867,16 +4052,34 @@ export class GameEngine {
       a.rig.group.position.set(a.x, 0, a.z);
       a.rig.group.rotation.y = a.rotY;
 
-      // Animate walk swing only when within visible range
+      // Animate realistic GLB or procedural rig only when within visible range
       if (dist < 105) {
-        const swing = Math.sin(a.walkPhase) * 0.45;
-        a.rig.leftLeg.rotation.x = swing;
-        a.rig.rightLeg.rotation.x = -swing;
-        if (a.saluteTimer > 0) {
-          a.saluteTimer -= dt;
+        if (a.rig.hasGlb) {
+          const isMoving =
+            a.fleeTimer > 0 ||
+            (!a.stationary && a.saluteTimer <= 0 && a.speed > 0.2);
+          const speedNorm =
+            a.fleeTimer > 0 || a.role === 'police'
+              ? 0.95
+              : isMoving
+                ? 0.55
+                : 0;
+          updateGlbCharacterMotion(a.rig, {
+            speedNorm,
+            walkPhase: a.walkPhase,
+            elapsed: this.elapsed,
+          });
+          if (a.saluteTimer > 0) a.saluteTimer -= dt;
         } else {
-          a.rig.leftArm.rotation.x = -swing * 0.6;
-          a.rig.rightArm.rotation.x = swing * 0.6;
+          const swing = a.stationary && a.fleeTimer <= 0 ? 0 : Math.sin(a.walkPhase) * 0.45;
+          a.rig.leftLeg.rotation.x = swing;
+          a.rig.rightLeg.rotation.x = -swing;
+          if (a.saluteTimer > 0) {
+            a.saluteTimer -= dt;
+          } else {
+            a.rig.leftArm.rotation.x = -swing * 0.6;
+            a.rig.rightArm.rotation.x = swing * 0.6;
+          }
         }
       } else if (a.saluteTimer > 0) {
         a.saluteTimer -= dt;
@@ -3928,6 +4131,7 @@ export class GameEngine {
         contactShadowTex: this.textures.contactShadow,
       });
       rig.group.position.set(ox, 0, oz);
+      this.charModels?.applyToRig(rig, 'realistic_man', 1.02);
       this.scene.add(rig.group);
       this.actors.push({
         rig,
@@ -3944,6 +4148,7 @@ export class GameEngine {
         hostile: true,
         attackCd: 1.0,
         role: 'police',
+        modelKey: 'realistic_man',
       });
     }
 
@@ -4205,17 +4410,32 @@ export class GameEngine {
         this.save.energy = Math.min(100, this.save.energy + (this.isCrouching ? 6.5 : 4.5) * dt);
       }
 
-      // Smooth crouch/sit posture scale
-      const targetScaleY = this.isCrouching ? 0.78 : 1.0;
-      this.playerRig.group.scale.y += (targetScaleY - this.playerRig.group.scale.y) * Math.min(1, 10 * dt);
+      // Smooth crouch/sit posture scale (procedural vs realistic GLB)
+      if (this.playerRig.hasGlb) {
+        const isMovingOnFoot = moving && this.playerY <= 0.08;
+        updateGlbCharacterMotion(this.playerRig, {
+          speedNorm: isMovingOnFoot ? (canSprint ? 1.0 : pushing ? 0.35 : 0.58) : 0,
+          walkPhase: this.walkPhase,
+          elapsed: this.elapsed,
+          crouching: this.isCrouching,
+          inAir: this.playerY > 0.08,
+          meleeAnim: this.meleeAnim,
+          aiming: this.isAiming,
+        });
+        this.playerRig.group.scale.y = 1.0;
+        if (this.meleeAnim > 0) this.meleeAnim -= dt;
+      } else {
+        const targetScaleY = this.isCrouching ? 0.78 : 1.0;
+        this.playerRig.group.scale.y += (targetScaleY - this.playerRig.group.scale.y) * Math.min(1, 10 * dt);
 
-      if (this.isAiming && this.meleeAnim <= 0) {
-        this.playerRig.rightArm.rotation.x = -1.48;
-      }
+        if (this.isAiming && this.meleeAnim <= 0) {
+          this.playerRig.rightArm.rotation.x = -1.48;
+        }
 
-      if (this.meleeAnim > 0) {
-        this.meleeAnim -= dt;
-        this.playerRig.rightArm.rotation.x = -1.6 + Math.sin(this.meleeAnim * 18) * 0.8;
+        if (this.meleeAnim > 0) {
+          this.meleeAnim -= dt;
+          this.playerRig.rightArm.rotation.x = -1.6 + Math.sin(this.meleeAnim * 18) * 0.8;
+        }
       }
     }
 
@@ -4709,6 +4929,7 @@ export class GameEngine {
     document.removeEventListener('fullscreenchange', this.onViewportChange);
     this.resizeObserver?.disconnect();
     this.persistNow();
+    this.charModels?.dispose();
     this.sound.dispose();
     this.textures.dispose();
     this.renderer.dispose();

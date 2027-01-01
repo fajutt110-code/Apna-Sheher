@@ -61,7 +61,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'apple-touch-icon.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2,glb}', 'apple-touch-icon.png'],
           globIgnores: ['**/assets/aistudio/**', '**/node_modules/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
