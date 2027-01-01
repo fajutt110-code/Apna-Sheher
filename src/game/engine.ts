@@ -5,6 +5,7 @@ import {
   CharacterModelKey,
   CharacterModelLibrary,
   HERO_MODEL_KEY,
+  MeleeKind,
   NPC_MODEL_KEYS,
   updateGlbCharacterMotion,
 } from './characterModels';
@@ -124,6 +125,8 @@ interface PedActor {
   modelKey?: CharacterModelKey;
   heightMul?: number;
   stationary?: boolean;
+  meleeAnim?: number;
+  hitFlash?: number;
 }
 
 interface PoliceCar {
@@ -177,6 +180,11 @@ export class GameEngine {
   private camYaw = Math.PI; // behind player
   private attackCooldown = 0;
   private meleeAnim = 0;
+  private meleeDuration = 0.30;
+  private meleeKind: MeleeKind = 'punch_r';
+  private meleeCombo = 0;
+  private meleeHitPending = false;
+  private meleeHitWeapon: WeaponId = 'fists';
   private hitFlash = 0;
   private hitInvulnTimer = 0;
   private crashCooldown = 0;
@@ -406,6 +414,16 @@ export class GameEngine {
   }
 
   private applyBikeRiderPose(shootingPistol: boolean) {
+    if (this.playerRig.hasGlb && this.playerRig.glbBones) {
+      updateGlbCharacterMotion(this.playerRig, {
+        speedNorm: 0,
+        walkPhase: 0,
+        elapsed: this.elapsed,
+        seated: true,
+        aiming: shootingPistol,
+      });
+      return;
+    }
     // Seated straddling saddle with bent knees and hands gripping handlebars
     this.playerRig.leftLeg.rotation.set(-1.12, 0, -0.34);
     this.playerRig.rightLeg.rotation.set(-1.12, 0, 0.34);
@@ -419,11 +437,11 @@ export class GameEngine {
     lv.mesh.group.add(this.playerRig.group);
     this.playerRig.group.visible = true;
     if (this.playerRig.hasGlb) {
-      this.playerRig.group.position.set(0, 0.24, -0.26);
-      this.playerRig.group.rotation.set(0.24, 0, 0);
+      this.playerRig.group.position.set(0, 0.18, -0.26);
+      this.playerRig.group.rotation.set(0, 0, 0);
       this.playerRig.glbRoot.position.set(0, 0, 0);
       this.playerRig.glbRoot.rotation.set(0, 0, 0);
-      this.playerRig.glbRoot.scale.set(1, 0.92, 1);
+      this.playerRig.glbRoot.scale.setScalar(this.playerRig.glbBaseScale);
     } else {
       this.playerRig.group.position.set(0, 0.04, -0.24);
       this.playerRig.group.rotation.set(0.16, 0, 0);
@@ -452,7 +470,26 @@ export class GameEngine {
     this.playerRig.group.scale.set(1, 1, 1);
     this.playerRig.glbRoot.position.set(0, 0, 0);
     this.playerRig.glbRoot.rotation.set(0, 0, 0);
-    this.playerRig.glbRoot.scale.set(1, 1, 1);
+    this.playerRig.glbRoot.scale.setScalar(this.playerRig.glbBaseScale);
+    if (this.playerRig.glbBones) {
+      const b = this.playerRig.glbBones;
+      const relaxZ = this.playerRig.glbArmRelaxZ ?? 0;
+      const legRelaxZ = this.playerRig.glbLegRelaxZ ?? 0;
+      b.root.position.y = b.restRootY;
+      b.root.rotation.set(0, 0, 0);
+      b.spine.rotation.set(0, 0, 0);
+      b.head.rotation.set(0, 0, 0);
+      b.leftUpperLeg.rotation.set(0, 0, -legRelaxZ);
+      b.rightUpperLeg.rotation.set(0, 0, legRelaxZ);
+      b.leftLowerLeg.rotation.set(0, 0, 0);
+      b.rightLowerLeg.rotation.set(0, 0, 0);
+      b.leftArm.rotation.set(0, 0, -relaxZ);
+      b.rightArm.rotation.set(0, 0, relaxZ);
+      if (b.leftForearm) b.leftForearm.rotation.set(-0.1, 0, 0);
+      if (b.rightForearm) b.rightForearm.rotation.set(-0.1, 0, 0);
+    }
+    this.meleeAnim = 0;
+    this.meleeHitPending = false;
     this.playerRig.leftLeg.rotation.set(0, 0, 0);
     this.playerRig.rightLeg.rotation.set(0, 0, 0);
     this.playerRig.leftShin.rotation.set(0, 0, 0);
@@ -525,8 +562,9 @@ export class GameEngine {
       if (this.charModels.applyToRig(this.playerRig, HERO_MODEL_KEY, 1.0)) {
         this.syncPlayerAppearance();
         if (this.activeVehicle && this.activeVehicle.data.type === 'bike') {
-          this.playerRig.group.position.set(0, 0.24, -0.26);
-          this.playerRig.group.rotation.set(0.24, 0, 0);
+          this.playerRig.group.position.set(0, 0.18, -0.26);
+          this.playerRig.group.rotation.set(0, 0, 0);
+          this.applyBikeRiderPose(false);
         }
       }
       return;
@@ -2254,6 +2292,7 @@ export class GameEngine {
         speedNorm: 0,
         walkPhase: 0,
         elapsed: this.elapsed,
+        dt,
       });
     }
     if (!this.save.showroomOwned) {
@@ -2262,6 +2301,7 @@ export class GameEngine {
           speedNorm: 0,
           walkPhase: 0,
           elapsed: this.elapsed,
+          dt,
         });
       }
       if (this.world.garageMechanicRig.hasGlb) {
@@ -2269,6 +2309,7 @@ export class GameEngine {
           speedNorm: 0,
           walkPhase: 0,
           elapsed: this.elapsed,
+          dt,
         });
       }
       return;
@@ -2300,6 +2341,7 @@ export class GameEngine {
         speedNorm: 0,
         walkPhase: 0,
         elapsed: this.elapsed,
+        dt,
         working: isWorking,
       });
       mgr.group.rotation.y = isWorking ? Math.sin(this.elapsed * 1.4) * 0.25 : 0;
@@ -2317,6 +2359,7 @@ export class GameEngine {
         speedNorm: 0,
         walkPhase: 0,
         elapsed: this.elapsed,
+        dt,
       });
     }
 
@@ -2328,6 +2371,7 @@ export class GameEngine {
         speedNorm: 0,
         walkPhase: 0,
         elapsed: this.elapsed,
+        dt,
         working: mechSecLeft > 0,
       });
     }
@@ -3553,21 +3597,89 @@ export class GameEngine {
         }
       });
     } else {
-      // Melee attack
-      this.attackCooldown = w.cooldown;
-      this.meleeAnim = 0.25;
-      this.sound.playMelee();
+      // Alternating Left Jab / Right Cross boxing punch or diagonal bat/danda swing
+      const isFists = w.id === 'fists';
+      if (isFists) {
+        this.meleeKind = this.meleeCombo % 2 === 0 ? 'punch_l' : 'punch_r';
+        this.meleeCombo = (this.meleeCombo + 1) % 2;
+        this.meleeDuration = 0.32;
+        this.attackCooldown = Math.max(w.cooldown, 0.34);
+      } else {
+        this.meleeKind = 'swing';
+        this.meleeDuration = 0.38;
+        this.attackCooldown = w.cooldown;
+      }
+      this.meleeAnim = this.meleeDuration;
+      this.meleeHitPending = true;
+      this.meleeHitWeapon = w.id;
+
+      // Gently turn player toward nearest target right in front/nearby for snappy combat
       const px = this.getPlayerX();
       const pz = this.getPlayerZ();
-      this.actors.forEach((a) => {
-        if (a.role === 'ally') return;
+      let snapTarget: PedActor | null = null;
+      let snapDist = w.range + 0.9;
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        if (a.role === 'ally') continue;
         const d = Math.hypot(a.x - px, a.z - pz);
-        if (d <= w.range) {
-          this.damageActor(a, w.damage);
-          if (a.role === 'ped') this.addCrimeHeat(14);
-          if (a.role === 'police') this.addCrimeHeat(38);
+        if (d < snapDist && d > 0.2) {
+          snapDist = d;
+          snapTarget = a;
         }
-      });
+      }
+      if (snapTarget && !this.activeVehicle) {
+        const toTargetYaw = Math.atan2(snapTarget.x - px, snapTarget.z - pz);
+        const yDiff = Math.atan2(
+          Math.sin(toTargetYaw - this.playerRig.group.rotation.y),
+          Math.cos(toTargetYaw - this.playerRig.group.rotation.y)
+        );
+        if (Math.abs(yDiff) < 1.35) {
+          this.playerRig.group.rotation.y += yDiff * 0.72;
+        }
+      }
+      // Immediate light whoosh on swing launch; solid impact thud fires at extension frame
+      this.sound.playMelee(false);
+    }
+  }
+
+  private resolveMeleeHit() {
+    const w = WEAPONS[this.meleeHitWeapon] ?? WEAPONS.fists;
+    const px = this.getPlayerX();
+    const pz = this.getPlayerZ();
+    const rot = this.getPlayerRotY();
+    const dirX = Math.sin(rot);
+    const dirZ = Math.cos(rot);
+    const knock = w.id === 'fists' ? 0.48 : 0.72;
+    let landed = false;
+
+    const hits = this.actors.filter((a) => {
+      if (a.role === 'ally') return false;
+      const dx = a.x - px;
+      const dz = a.z - pz;
+      const d = Math.hypot(dx, dz);
+      if (d > w.range) return false;
+      if (d < 1.2) return true;
+      const dot = (dx / d) * dirX + (dz / d) * dirZ;
+      return dot > 0.18;
+    });
+
+    hits.forEach((a) => {
+      landed = true;
+      const dx = a.x - px;
+      const dz = a.z - pz;
+      const d = Math.max(0.01, Math.hypot(dx, dz));
+      // Knock target slightly back along impact direction for weighty feel
+      const push = this.resolveCollisions(a.x + (dx / d) * knock, a.z + (dz / d) * knock, 0.45);
+      a.x = push.x;
+      a.z = push.z;
+      a.hitFlash = 0.22;
+      this.damageActor(a, w.damage);
+      if (a.role === 'ped') this.addCrimeHeat(14);
+      if (a.role === 'police') this.addCrimeHeat(38);
+    });
+
+    if (landed) {
+      this.sound.playMelee(true);
     }
   }
 
@@ -3931,7 +4043,11 @@ export class GameEngine {
             (dist < 5 || this.hasLineOfSight(a.x, a.z, px, pz))
           ) {
             a.attackCd = 1.7;
-            if (dist >= 5) this.sound.playShot('pistol');
+            if (dist >= 5) {
+              this.sound.playShot('pistol');
+            } else {
+              a.meleeAnim = 0.34;
+            }
             this.applyDamageToPlayer(dist < 5 ? 2 : 5, dist >= 5);
           }
         }
@@ -3958,6 +4074,7 @@ export class GameEngine {
           this.applyDamageToPlayer(5, true);
         } else if (a.attackCd <= 0 && dist < 4.5 && this.mode === 'playing') {
           a.attackCd = 1.3;
+          a.meleeAnim = 0.36;
           this.applyDamageToPlayer(2, false); // danda hit
         }
       } else if (a.role === 'thief') {
@@ -4052,6 +4169,10 @@ export class GameEngine {
       a.rig.group.position.set(a.x, 0, a.z);
       a.rig.group.rotation.y = a.rotY;
 
+      // Tick per-actor melee swing & hit recoil timers
+      if (a.meleeAnim && a.meleeAnim > 0) a.meleeAnim = Math.max(0, a.meleeAnim - dt);
+      if (a.hitFlash && a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt);
+
       // Animate realistic GLB or procedural rig only when within visible range
       if (dist < 105) {
         if (a.rig.hasGlb) {
@@ -4064,10 +4185,19 @@ export class GameEngine {
               : isMoving
                 ? 0.55
                 : 0;
+          const actorMeleeP =
+            a.meleeAnim && a.meleeAnim > 0
+              ? Math.max(0, Math.min(1, 1 - a.meleeAnim / 0.36))
+              : undefined;
           updateGlbCharacterMotion(a.rig, {
             speedNorm,
             walkPhase: a.walkPhase,
             elapsed: this.elapsed,
+            dt,
+            saluting: a.saluteTimer > 0,
+            meleeProgress: actorMeleeP,
+            meleeKind: a.role === 'police' ? 'swing' : 'punch_r',
+            hitRecoil: (a.hitFlash ?? 0) > 0,
           });
           if (a.saluteTimer > 0) a.saluteTimer -= dt;
         } else {
@@ -4410,6 +4540,24 @@ export class GameEngine {
         this.save.energy = Math.min(100, this.save.energy + (this.isCrouching ? 6.5 : 4.5) * dt);
       }
 
+      // Advance punch / melee animation and trigger damage right at peak extension impact
+      let meleeProgress: number | undefined = undefined;
+      if (this.meleeAnim > 0) {
+        this.meleeAnim = Math.max(0, this.meleeAnim - dt);
+        meleeProgress = Math.max(0, Math.min(1, 1 - this.meleeAnim / Math.max(0.1, this.meleeDuration)));
+        if (this.meleeHitPending && meleeProgress >= 0.3) {
+          this.meleeHitPending = false;
+          this.resolveMeleeHit();
+        }
+        if (this.meleeAnim <= 0) {
+          if (this.meleeHitPending) {
+            this.meleeHitPending = false;
+            this.resolveMeleeHit();
+          }
+          meleeProgress = undefined;
+        }
+      }
+
       // Smooth crouch/sit posture scale (procedural vs realistic GLB)
       if (this.playerRig.hasGlb) {
         const isMovingOnFoot = moving && this.playerY <= 0.08;
@@ -4417,24 +4565,34 @@ export class GameEngine {
           speedNorm: isMovingOnFoot ? (canSprint ? 1.0 : pushing ? 0.35 : 0.58) : 0,
           walkPhase: this.walkPhase,
           elapsed: this.elapsed,
+          dt,
           crouching: this.isCrouching,
           inAir: this.playerY > 0.08,
-          meleeAnim: this.meleeAnim,
+          pushing,
+          meleeProgress,
+          meleeKind: this.meleeKind,
           aiming: this.isAiming,
+          hitRecoil: this.hitFlash > 0.14,
         });
         this.playerRig.group.scale.y = 1.0;
-        if (this.meleeAnim > 0) this.meleeAnim -= dt;
       } else {
         const targetScaleY = this.isCrouching ? 0.78 : 1.0;
         this.playerRig.group.scale.y += (targetScaleY - this.playerRig.group.scale.y) * Math.min(1, 10 * dt);
 
-        if (this.isAiming && this.meleeAnim <= 0) {
+        if (this.isAiming && meleeProgress === undefined) {
           this.playerRig.rightArm.rotation.x = -1.48;
         }
 
-        if (this.meleeAnim > 0) {
-          this.meleeAnim -= dt;
-          this.playerRig.rightArm.rotation.x = -1.6 + Math.sin(this.meleeAnim * 18) * 0.8;
+        if (meleeProgress !== undefined) {
+          const snap =
+            meleeProgress < 0.38
+              ? meleeProgress / 0.38
+              : Math.max(0, 1 - (meleeProgress - 0.38) / 0.62);
+          if (this.meleeKind === 'punch_l') {
+            this.playerRig.leftArm.rotation.x = -1.55 * snap;
+          } else {
+            this.playerRig.rightArm.rotation.x = -1.55 * snap;
+          }
         }
       }
     }

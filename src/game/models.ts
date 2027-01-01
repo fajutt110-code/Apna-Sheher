@@ -30,6 +30,23 @@ export interface CharacterRig {
   hasGlb: boolean;
   glbBaseScale: number;
   glbIdleOffset: number;
+  glbIsRobe?: boolean;
+  glbArmRelaxZ?: number;
+  glbLegRelaxZ?: number;
+  glbBones?: {
+    root: THREE.Bone;
+    spine: THREE.Bone;
+    head: THREE.Bone;
+    leftUpperLeg: THREE.Bone;
+    leftLowerLeg: THREE.Bone;
+    rightUpperLeg: THREE.Bone;
+    rightLowerLeg: THREE.Bone;
+    leftArm: THREE.Bone;
+    leftForearm?: THREE.Bone;
+    rightArm: THREE.Bone;
+    rightForearm?: THREE.Bone;
+    restRootY: number;
+  };
   proceduralParts: THREE.Object3D[];
 }
 
@@ -443,7 +460,16 @@ export function applyCharacterAppearance(
   }
   const wp = buildWeaponProp(weapon);
   if (wp) {
-    if (rig.hasGlb) {
+    if (rig.hasGlb && rig.glbBones) {
+      if (weapon === 'danda' || weapon === 'bat') {
+        wp.rotation.set(0.32, 0, 0);
+        wp.position.set(0, 0.24, 0.0);
+      } else {
+        // Point barrel along local -Y so raising arm (-1.46 rad X) aims straight forward (+Z world)
+        wp.rotation.set(Math.PI / 2, 0, 0);
+        wp.position.set(0, -0.16, 0.0);
+      }
+    } else if (rig.hasGlb) {
       wp.rotation.x = -Math.PI / 2.2;
       wp.position.set(0, 0.08, 0.08);
     }

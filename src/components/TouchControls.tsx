@@ -17,6 +17,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { WEAPONS } from '../game/data';
 import { GameEngine } from '../game/engine';
 import { HudSnapshot, NearbyPrompt } from '../game/types';
+import { isVirtualLandscapeActive } from '../utils/fullscreen';
 
 interface TouchControlsProps {
   engine: GameEngine;
@@ -53,9 +54,12 @@ export function TouchControls({ engine, hud, onOpenPrompt }: TouchControlsProps)
     const r = pad.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    const maxR = r.width * 0.36;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    const maxR = (isVirtualLandscapeActive() ? r.height : r.width) * 0.36;
+    const rawDx = clientX - cx;
+    const rawDy = clientY - cy;
+    // Compensate for 90deg CW virtual landscape stage when phone auto-rotate is off
+    let dx = isVirtualLandscapeActive() ? rawDy : rawDx;
+    let dy = isVirtualLandscapeActive() ? -rawDx : rawDy;
     const dist = Math.hypot(dx, dy);
     if (dist > maxR) {
       dx = (dx / dist) * maxR;

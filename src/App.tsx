@@ -8,6 +8,11 @@ import { CITY_LOCATIONS } from './game/data';
 import { GameEngine } from './game/engine';
 import { loadSave } from './game/save';
 import { CityLocation, HudSnapshot, NearbyPrompt } from './game/types';
+import {
+  isPortraitViewport,
+  isVirtualLandscapeActive,
+  lockLandscapeOrientation,
+} from './utils/fullscreen';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -17,11 +22,40 @@ export default function App() {
   const [mapOpen, setMapOpen] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [activeLocation, setActiveLocation] = useState<CityLocation | null>(null);
+  const [isPortrait, setIsPortrait] = useState<boolean>(() => isPortraitViewport());
 
   const hudRef = useRef<HudSnapshot | null>(null);
   hudRef.current = hud;
   const modalOpenRef = useRef(false);
   modalOpenRef.current = mapOpen || phoneOpen || activeLocation !== null;
+
+  useEffect(() => {
+    const syncOrientation = () => {
+      const next = isPortraitViewport();
+      setIsPortrait(next);
+      window.requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void lockLandscapeOrientation();
+        syncOrientation();
+      }
+    };
+    syncOrientation();
+    void lockLandscapeOrientation();
+    window.addEventListener('resize', syncOrientation);
+    window.addEventListener('orientationchange', syncOrientation);
+    document.addEventListener('fullscreenchange', syncOrientation);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('resize', syncOrientation);
+      window.removeEventListener('orientationchange', syncOrientation);
+      document.removeEventListener('fullscreenchange', syncOrientation);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     if (mapOpen || phoneOpen || activeLocation) {
@@ -48,14 +82,15 @@ export default function App() {
       if (e.target !== el.querySelector('canvas')) return;
       activePointerId = e.pointerId;
       movedDist = 0;
-      lastX = e.clientX;
+      lastX = isVirtualLandscapeActive() ? e.clientY : e.clientX;
     };
     const onPointerMove = (e: PointerEvent) => {
       if (activePointerId === null || e.pointerId !== activePointerId) return;
-      const dx = e.clientX - lastX;
+      const cur = isVirtualLandscapeActive() ? e.clientY : e.clientX;
+      const dx = cur - lastX;
       movedDist += Math.abs(dx);
       engine.input.camDeltaX += dx;
-      lastX = e.clientX;
+      lastX = cur;
     };
     const onPointerUp = (e: PointerEvent) => {
       if (e.pointerId !== activePointerId) return;
@@ -126,9 +161,13 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#0c0e12]">
-      {/* Isolated WebGL canvas mount container */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+    <div className="game-viewport">
+      <div
+        className={isPortrait ? 'game-stage game-stage-rotated' : 'game-stage'}
+        data-rotated={isPortrait ? 'true' : 'false'}
+      >
+        {/* Isolated WebGL canvas mount container */}
+        <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {hud && engineRef.current && (
         <>
@@ -196,6 +235,7 @@ export default function App() {
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

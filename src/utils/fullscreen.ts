@@ -4,6 +4,33 @@ export function isFullscreenActive(): boolean {
   return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
 }
 
+export function isPortraitViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerHeight > window.innerWidth;
+}
+
+export function isVirtualLandscapeActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.querySelector('[data-rotated="true"]') !== null;
+}
+
+export async function lockLandscapeOrientation(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const orient = screen?.orientation as (ScreenOrientation & {
+    lock?: (o: string) => Promise<void>;
+  }) | undefined;
+  if (!orient?.lock) return;
+  try {
+    await orient.lock('landscape');
+  } catch {
+    try {
+      await orient.lock('landscape-primary');
+    } catch {
+      // Blocked by browser/iOS/iframe policy — CSS 90deg landscape stage handles fallback
+    }
+  }
+}
+
 export async function enterGameFullscreen(): Promise<void> {
   if (typeof document === 'undefined') return;
   try {
@@ -21,16 +48,7 @@ export async function enterGameFullscreen(): Promise<void> {
     // Blocked by iframe/browser policy — continue gracefully
   }
 
-  try {
-    const orient = screen.orientation as ScreenOrientation & {
-      lock?: (o: string) => Promise<void>;
-    };
-    if (orient?.lock) {
-      await orient.lock('landscape');
-    }
-  } catch {
-    // Not supported on all devices (e.g., iOS Safari / desktop)
-  }
+  await lockLandscapeOrientation();
 }
 
 export async function exitGameFullscreen(): Promise<void> {
