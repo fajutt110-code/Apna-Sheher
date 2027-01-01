@@ -6,8 +6,19 @@ import {installPullToRefreshBlocker} from './utils/noPullRefresh';
 
 installPullToRefreshBlocker();
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({immediate: true});
+const isNativeApp =
+  typeof window !== 'undefined' &&
+  Boolean(
+    (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}})
+      .Capacitor?.isNativePlatform?.()
+  );
+
+if (typeof window !== 'undefined' && !isNativeApp && 'serviceWorker' in navigator) {
+  try {
+    registerSW({immediate: true});
+  } catch {
+    // WebView may disable service workers; bundled assets remain offline-ready
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
